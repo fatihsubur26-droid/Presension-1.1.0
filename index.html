@@ -1,0 +1,2087 @@
+<!DOCTYPE html>
+<html lang="id" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Presensionbanceh - Aplikasi Presensi Online Geofencing</title>
+    
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Font Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            blue: '#2196F3', // Biru premium untuk aksen sistem utama
+                            dark: '#0a0e17', // Latar belakang gelap premium
+                            darker: '#05070a'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    animation: {
+                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'wave-slow': 'wave 1.2s ease-in-out infinite'
+                    },
+                    keyframes: {
+                        wave: {
+                            '0%, 100%': { transform: 'scaleY(0.3)' },
+                            '50%': { transform: 'scaleY(1)' }
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <style>
+        [v-cloak] { display: none !important; }
+        html, body {
+            scroll-behavior: smooth;
+            background-color: #0a0e17;
+        }
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #05070a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #2196F3;
+        }
+    </style>
+
+    <!-- Vue 3 Global Build -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- Firebase Compat SDKs (Sangat stabil di lingkungan sandbox browser) -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+</head>
+<body class="text-slate-100 flex flex-col min-h-screen">
+
+    <div id="app" v-cloak class="flex flex-col min-h-screen relative overflow-x-hidden bg-brand-dark">
+
+        <!-- PANEL TOAST NOTIFICATIONS -->
+        <div class="fixed top-5 right-5 z-[110] flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+            <div
+                v-for="toast in toasts"
+                :key="toast.id"
+                class="p-4 rounded-xl shadow-2xl flex items-start gap-3 border transition-all duration-300 transform translate-y-0 pointer-events-auto bg-slate-900"
+                :class="{
+                    'bg-emerald-950 border-emerald-500 text-emerald-200': toast.type === 'success',
+                    'bg-rose-950 border-rose-500 text-rose-200': toast.type === 'error',
+                    'bg-amber-950 border-amber-500 text-amber-200': toast.type === 'warning',
+                    'bg-slate-800 border-sky-500 text-sky-200': toast.type === 'info'
+                }"
+            >
+                <span class="text-lg">
+                    <i v-if="toast.type === 'success'" class="fa-solid fa-circle-check text-emerald-400"></i>
+                    <i v-if="toast.type === 'error'" class="fa-solid fa-circle-exclamation text-rose-400"></i>
+                    <i v-if="toast.type === 'warning'" class="fa-solid fa-triangle-exclamation text-amber-400"></i>
+                    <i v-if="toast.type === 'info'" class="fa-solid fa-circle-info text-sky-400"></i>
+                </span>
+                <div class="text-sm font-medium flex-1 whitespace-pre-line">{{ toast.message }}</div>
+            </div>
+        </div>
+
+        <!-- CUSTOM CONFIRMATION MODAL -->
+        <div v-if="confirmModal.isOpen" class="fixed inset-0 bg-black/85 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+            <div class="bg-slate-950 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative">
+                <div class="mb-5 text-center">
+                    <div class="bg-amber-500/10 text-amber-400 w-12 h-12 rounded-full flex items-center justify-center text-2xl mx-auto mb-3">
+                        <i class="fa-solid fa-circle-question animate-bounce"></i>
+                    </div>
+                    <h3 class="text-lg font-bold text-white">{{ confirmModal.title }}</h3>
+                    <p class="text-slate-400 text-xs mt-2 leading-relaxed">
+                        {{ confirmModal.message }}
+                    </p>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <button
+                        @click="confirmModal.isOpen = false"
+                        class="py-2.5 bg-slate-900 hover:bg-slate-850 text-slate-300 font-bold rounded-xl text-xs transition border border-slate-800"
+                    >
+                        Batalkan
+                    </button>
+                    <button
+                        @click="executeConfirm"
+                        class="py-2.5 bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white font-bold rounded-xl text-xs transition shadow-lg"
+                    >
+                        Ya, Lanjutkan
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- SCREEN MAINTENANCE BLOKIR TOTAL (Bisa di-bypass oleh Admin dengan Sandi Khusus) -->
+        <div v-if="config.maintenanceMode && (!currentUser || !currentUser.isAdmin)" class="fixed inset-0 bg-black z-[90] flex flex-col justify-center items-center px-6 text-center overflow-y-auto">
+            
+            <div v-if="!showAdminLoginInMaintenance" class="flex flex-col items-center my-auto">
+                <div class="animate-pulse mb-8 text-rose-500">
+                    <i class="fa-solid fa-screwdriver-wrench text-7xl md:text-8xl"></i>
+                </div>
+                <h1 class="text-3xl md:text-5xl font-black tracking-tight text-white mb-4">
+                    Aplikasi Sedang Maintenance
+                </h1>
+                <p class="text-slate-400 text-base md:text-lg max-w-lg font-light leading-relaxed mb-8">
+                    Aplikasi Sedang Maintenance harap tunggu. Mohon hubungi administrator sistem untuk info lebih lanjut.
+                </p>
+
+                <div class="mt-4">
+                    <button
+                        @click="showAdminLoginInMaintenance = true"
+                        class="text-slate-500 hover:text-slate-300 text-xs transition duration-200 px-4 py-2 rounded-lg border border-slate-900 hover:border-slate-800"
+                    >
+                        <i class="fa-solid fa-lock mr-2"></i>Admin Access Portal (Bypass)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Form Bypass Login Admin saat Maintenance -->
+            <div v-else class="max-w-sm w-full bg-slate-950 border border-slate-800 rounded-3xl p-6 shadow-2xl relative my-auto">
+                <div class="text-center mb-6">
+                    <div class="bg-indigo-500/10 text-indigo-400 w-12 h-12 rounded-2xl flex items-center justify-center text-xl mx-auto mb-3">
+                        <i class="fa-solid fa-user-shield"></i>
+                    </div>
+                    <h3 class="text-lg font-bold text-white">Login Admin (Bypass)</h3>
+                    <p class="text-slate-400 text-xs mt-1">Sandi admin disembunyikan. Masukkan sandi rahasia untuk melanjutkan.</p>
+                </div>
+
+                <form @submit.prevent="handleAdminMaintenanceLogin" class="space-y-4">
+                    <div>
+                        <label class="block text-left text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                            Password Admin
+                        </label>
+                        <input
+                            type="password"
+                            required
+                            v-model="adminMaintenancePassword"
+                            placeholder="Masukkan sandi admin"
+                            class="w-full bg-slate-900 border border-slate-800 rounded-xl py-3 px-4 text-center text-sm text-white focus:outline-none focus:border-indigo-500 font-bold"
+                        />
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3 pt-2">
+                        <button
+                            type="button"
+                            @click="showAdminLoginInMaintenance = false; adminMaintenancePassword = ''"
+                            class="py-2.5 bg-slate-900 hover:bg-slate-850 text-slate-300 font-semibold rounded-xl text-xs transition border border-slate-800"
+                        >
+                            Kembali
+                        </button>
+                        <button
+                            type="submit"
+                            class="py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold rounded-xl text-xs transition shadow-lg"
+                        >
+                            Masuk
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- HEADER UTAMA -->
+        <header class="bg-slate-950/80 backdrop-blur-md border-b border-slate-800 sticky top-0 z-40">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="bg-gradient-to-tr from-brand-blue to-indigo-600 p-2.5 rounded-xl shadow-lg shadow-brand-blue/20">
+                        <i class="fa-solid fa-fingerprint text-xl text-white animate-pulse"></i>
+                    </div>
+                    <div>
+                        <span class="font-extrabold text-xl tracking-tight bg-gradient-to-r from-brand-blue via-sky-400 to-indigo-400 bg-clip-text text-transparent">
+                            Presensionbanceh
+                        </span>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-3">
+                    <!-- CLOUD SYNC STATE INDICATOR -->
+                    <div class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/60 border border-slate-800 text-xs">
+                        <span v-if="connectionStatus === 'connected'" class="flex items-center gap-1.5 text-emerald-400 font-medium">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                            Cloud Sinkron (Multi-Device)
+                        </span>
+                        <span v-else-if="connectionStatus === 'connecting'" class="flex items-center gap-1.5 text-amber-400 font-medium">
+                            <i class="fa-solid fa-circle-notch animate-spin"></i>
+                            Menghubungkan Database...
+                        </span>
+                        <span v-else class="flex items-center gap-1.5 text-rose-400 font-medium">
+                            <i class="fa-solid fa-cloud-bounce"></i>
+                            Koneksi Lokal (Offline)
+                        </span>
+                    </div>
+
+                    <div v-if="currentUser" class="flex items-center gap-3">
+                        <div class="text-right hidden sm:block">
+                          <p class="text-sm font-semibold text-slate-200">{{ currentUser.nama }}</p>
+                          <p class="text-xs text-slate-400 font-mono">NK: {{ currentUser.NK }}</p>
+                        </div>
+                        <div class="bg-slate-800 text-slate-200 h-10 w-10 rounded-xl flex items-center justify-center font-bold border border-slate-700">
+                          {{ currentUser.nama.charAt(0) }}
+                        </div>
+                        <button
+                          @click="handleLogout"
+                          class="bg-rose-950/40 hover:bg-rose-900/60 border border-rose-800 text-rose-200 px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-2"
+                        >
+                          <i class="fa-solid fa-right-from-bracket"></i>
+                          <span class="hidden md:inline">Keluar</span>
+                        </button>
+                    </div>
+                    <span v-else class="text-xs font-medium text-slate-400 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-brand-blue animate-ping"></span>
+                        Sistem Siap
+                    </span>
+                </div>
+            </div>
+        </header>
+
+        <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 flex flex-col justify-center">
+
+            <!-- FORM LOGIN (KARYAWAN ATAU ADMIN) -->
+            <div v-if="currentView === 'login'" class="max-w-md w-full mx-auto py-8">
+                <div class="bg-slate-950 border border-slate-800 rounded-3xl p-8 shadow-2xl relative overflow-hidden">
+                    <div class="absolute top-0 right-0 w-40 h-40 bg-brand-blue/10 rounded-full blur-3xl pointer-events-none"></div>
+                    <div class="absolute bottom-0 left-0 w-40 h-40 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none"></div>
+
+                    <div class="text-center mb-8">
+                        <h2 class="text-2xl font-black tracking-tight text-white mb-2">
+                            Masuk ke Presensionbanceh
+                        </h2>
+                        <p class="text-slate-400 text-sm">
+                            Silakan masuk menggunakan akun karyawan atau administrator Anda
+                        </p>
+                    </div>
+
+                    <!-- Switch Tipe Login -->
+                    <div class="grid grid-cols-2 gap-2 bg-slate-900 p-1 rounded-xl mb-6 border border-slate-800">
+                        <button
+                          type="button"
+                          @click="isAdminLogin = false"
+                          class="py-2.5 text-xs font-bold rounded-lg transition-all"
+                          :class="!isAdminLogin ? 'bg-gradient-to-r from-brand-blue to-sky-500 text-slate-950 shadow-md' : 'text-slate-400 hover:text-slate-200'"
+                        >
+                          <i class="fa-solid fa-users mr-1.5"></i>Karyawan
+                        </button>
+                        <button
+                          type="button"
+                          @click="isAdminLogin = true"
+                          class="py-2.5 text-xs font-bold rounded-lg transition-all"
+                          :class="isAdminLogin ? 'bg-gradient-to-r from-indigo-500 to-purple-500 text-white shadow-md' : 'text-slate-400 hover:text-slate-200'"
+                        >
+                          <i class="fa-solid fa-user-shield mr-1.5"></i>Administrator
+                        </button>
+                    </div>
+
+                    <form @submit.prevent="handleLogin" class="space-y-5">
+                        <div v-if="!isAdminLogin">
+                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                                Nomor Karyawan (NK)
+                            </label>
+                            <div class="relative">
+                                <span class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500">
+                                    <i class="fa-solid fa-id-badge"></i>
+                                </span>
+                                <input
+                                  type="text"
+                                  required
+                                  v-model="loginNK"
+                                  placeholder="Contoh: 1001"
+                                  class="w-full bg-slate-900 border border-slate-800 rounded-xl py-3 pl-11 pr-4 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-blue"
+                                />
+                            </div>
+                        </div>
+
+                        <div v-if="!isAdminLogin">
+                            <div class="flex justify-between mb-2">
+                                <label class="block text-xs font-bold uppercase tracking-wider text-slate-400">
+                                    Password Anda
+                                </label>
+                                <button
+                                  type="button"
+                                  @click="resetModalOpen = true"
+                                  class="text-xs text-brand-blue hover:text-sky-300 font-semibold transition"
+                                >
+                                  Lupa / Reset Password?
+                                </button>
+                            </div>
+                            <div class="relative">
+                                <span class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500">
+                                    <i class="fa-solid fa-lock"></i>
+                                </span>
+                                <input
+                                  type="password"
+                                  required
+                                  v-model="loginPassword"
+                                  placeholder="Masukkan password karyawan"
+                                  class="w-full bg-slate-900 border border-slate-800 rounded-xl py-3 pl-11 pr-4 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-blue"
+                                />
+                            </div>
+                        </div>
+
+                        <div v-if="isAdminLogin">
+                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                                Password Admin
+                            </label>
+                            <div class="relative">
+                                <span class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500">
+                                    <i class="fa-solid fa-shield-halved"></i>
+                                </span>
+                                <input
+                                  type="password"
+                                  required
+                                  v-model="adminPassword"
+                                  placeholder="Masukkan sandi administrator"
+                                  class="w-full bg-slate-900 border border-slate-800 rounded-xl py-3 pl-11 pr-4 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                                />
+                            </div>
+                        </div>
+
+                        <button
+                          type="submit"
+                          class="w-full py-3.5 rounded-xl text-sm font-bold shadow-xl transition transform active:scale-95"
+                          :class="isAdminLogin 
+                            ? 'bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white shadow-indigo-500/20' 
+                            : 'bg-gradient-to-r from-brand-blue to-sky-500 hover:from-blue-400 hover:to-sky-400 text-slate-950 shadow-brand-blue/20'"
+                        >
+                            <i class="fa-solid fa-right-to-bracket mr-2"></i>
+                            Masuk Ke Dashboard
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- MODAL RESET PASSWORD MANDIRI -->
+            <div v-if="resetModalOpen" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                <div class="bg-slate-950 border border-slate-800 rounded-3xl max-w-md w-full p-6 md:p-8 shadow-2xl relative">
+                    <button
+                      @click="resetModalOpen = false"
+                      class="absolute top-4 right-4 text-slate-400 hover:text-white bg-slate-900 hover:bg-slate-850 w-8 h-8 rounded-full flex items-center justify-center transition"
+                    >
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+
+                    <div class="mb-6">
+                        <div class="bg-brand-blue/10 text-brand-blue w-12 h-12 rounded-xl flex items-center justify-center text-xl mb-4">
+                            <i class="fa-solid fa-key"></i>
+                        </div>
+                        <h3 class="text-xl font-bold text-white">Reset Password Mandiri</h3>
+                        <p class="text-slate-400 text-xs mt-1">
+                          Sesuai aturan keamanan, Anda harus mencocokkan digit pertama ATAU terakhir dari password lama Anda sebelum mengubahnya.
+                        </p>
+                    </div>
+
+                    <form @submit.prevent="handleResetPassword" class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                                Nomor Karyawan (NK) Anda
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              placeholder="Contoh: 1001"
+                              v-model="resetNK"
+                              class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-brand-blue"
+                            />
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                                Metode Verifikasi Password Lama
+                            </label>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  @click="resetMethod = 'first'"
+                                  class="py-2 text-xs font-bold rounded-lg border transition"
+                                  :class="resetMethod === 'first' ? 'bg-brand-blue/10 border-brand-blue text-brand-blue' : 'bg-slate-900 border-slate-800 text-slate-400'"
+                                >
+                                    Karakter PERTAMA
+                                </button>
+                                <button
+                                  type="button"
+                                  @click="resetMethod = 'last'"
+                                  class="py-2 text-xs font-bold rounded-lg border transition"
+                                  :class="resetMethod === 'last' ? 'bg-brand-blue/10 border-brand-blue text-brand-blue' : 'bg-slate-900 border-slate-800 text-slate-400'"
+                                >
+                                    Karakter TERAKHIR
+                                </button>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                                Karakter Pembanding (Satu Huruf/Angka)
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              maxlength="1"
+                              :placeholder="'Karakter ' + (resetMethod === 'first' ? 'pertama' : 'terakhir') + ' password lama'"
+                              v-model="resetCharValue"
+                              class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-center text-brand-blue font-mono font-bold text-lg focus:outline-none focus:border-brand-blue"
+                            />
+                        </div>
+
+                        <div class="pt-2 border-t border-slate-900">
+                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                                Password Baru
+                            </label>
+                            <input
+                              type="password"
+                              required
+                              placeholder="Masukkan sandi baru"
+                              v-model="resetNewPassword"
+                              class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-brand-blue"
+                            />
+                        </div>
+
+                        <button
+                          type="submit"
+                          class="w-full py-3 bg-gradient-to-r from-brand-blue to-sky-500 hover:from-blue-400 hover:to-sky-400 text-slate-950 font-bold rounded-xl text-sm transition shadow-lg mt-2"
+                        >
+                            <i class="fa-solid fa-key mr-2"></i>Reset & Terapkan Password
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- EMPLOYEE DASHBOARD VIEW -->
+            <div v-if="currentView === 'dashboard' && currentUser" class="space-y-6">
+                
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                    
+                    <!-- Sisi Kiri: Profil & Diagnostik Geolocation GPS -->
+                    <div class="lg:col-span-5 bg-slate-950 border border-slate-800 rounded-3xl p-6 flex flex-col justify-between shadow-xl relative overflow-hidden">
+                        <div class="absolute top-0 right-0 w-32 h-32 bg-brand-blue/5 rounded-full blur-2xl pointer-events-none"></div>
+
+                        <div>
+                            <span class="text-[10px] uppercase font-bold tracking-widest text-brand-blue bg-brand-blue/10 px-2.5 py-1 rounded-md">
+                                PANEL PEKERJA
+                            </span>
+
+                            <div class="mt-4 flex items-center gap-4">
+                                <div class="h-14 w-14 bg-gradient-to-tr from-brand-blue to-indigo-600 rounded-2xl flex items-center justify-center text-2xl font-black text-white shadow-md">
+                                    {{ currentUser.nama.charAt(0) }}
+                                </div>
+                                <div>
+                                    <h3 class="text-xl font-bold text-white leading-tight">{{ currentUser.nama }}</h3>
+                                    <p class="text-xs text-slate-400 mt-1 font-mono">NK: {{ currentUser.NK }}</p>
+                                </div>
+                            </div>
+
+                            <div class="mt-6 space-y-3 bg-slate-900/60 rounded-2xl p-4 border border-slate-800 font-medium">
+                                <div class="flex justify-between items-center text-xs">
+                                    <span class="text-slate-400">Jam Presensi Hari Ini:</span>
+                                    <span class="text-slate-200 font-bold font-mono">
+                                        {{ config.jamMulai }} - {{ config.jamSelesai }} WIB
+                                    </span>
+                                </div>
+                                <div class="flex justify-between items-center text-xs">
+                                    <span class="text-slate-400">Kantor Presensi:</span>
+                                    <span class="text-slate-200 font-bold text-right max-w-[180px] truncate">
+                                        {{ config.namaKantor }}
+                                    </span>
+                                </div>
+                                <div class="flex justify-between items-start text-xs">
+                                    <span class="text-slate-400 shrink-0">Alamat:</span>
+                                    <span class="text-slate-200 text-right font-light ml-4">
+                                        {{ config.alamatKantor }}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Panel GPS Diagnostik & Simulator -->
+                        <div class="mt-6 pt-5 border-t border-slate-800">
+                            <div class="flex justify-between items-center mb-3">
+                                <span class="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-circle-nodes text-indigo-400"></i>
+                                    Status & Simulasi GPS HP
+                                </span>
+                                <button
+                                  @click="useRealGPS = !useRealGPS"
+                                  class="px-3 py-1 text-[10px] font-bold rounded-lg transition"
+                                  :class="useRealGPS ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'"
+                                >
+                                    <i class="fa-solid fa-satellite-dish mr-1"></i>
+                                    {{ useRealGPS ? 'GPS HP Aktif' : 'Gunakan GPS HP' }}
+                                </button>
+                            </div>
+
+                            <!-- DIAGNOSTIC WARNING SYSTEM FOR IFRAME / PERMISSIONS BLOCKED -->
+                            <div v-if="gpsError" class="bg-rose-950/70 border border-rose-800 text-rose-200 text-xs p-4 rounded-2xl mb-4 space-y-3">
+                                <div class="flex items-start gap-2">
+                                    <i class="fa-solid fa-triangle-exclamation text-rose-400 text-lg shrink-0 mt-0.5"></i>
+                                    <div>
+                                        <p class="font-bold">Akses Lokasi Diblokir Sandbox Browser</p>
+                                        <p class="text-[11px] text-slate-300 mt-1 leading-normal">
+                                            Browser memblokir deteksi GPS karena aplikasi ini berjalan di dalam kotak pratinjau chat (*sandboxed iframe*).
+                                        </p>
+                                    </div>
+                                </div>
+                                <div class="pt-2 border-t border-rose-900/50 flex flex-col gap-2">
+                                    <button 
+                                        @click="openInNewTab"
+                                        class="w-full bg-rose-600 hover:bg-rose-500 text-white font-bold py-2 px-3 rounded-xl text-xs transition flex items-center justify-center gap-1.5"
+                                    >
+                                        <i class="fa-solid fa-up-right-from-square"></i>
+                                        Buka Aplikasi di Tab Baru (GPS Lancar)
+                                    </button>
+                                    <p class="text-[10px] text-rose-300 italic text-center">
+                                        *Membuka di tab baru akan mengaktifkan izin GPS asli perangkat Anda 100%.
+                                    </p>
+                                </div>
+                            </div>
+
+                            <!-- WARNING: SIMULATION LOGGING BLOCKER DETECTOR -->
+                            <div v-if="!useRealGPS && !gpsError" class="bg-amber-950/40 border border-amber-900 text-amber-300 text-[11px] p-3 rounded-2xl mb-3 leading-relaxed">
+                                <i class="fa-solid fa-triangle-exclamation mr-1.5 text-amber-400"></i>
+                                <strong>Mode Simulasi Lokasi Aktif:</strong> Anda dapat memantau indikator geofence secara interaktif, namun presensi Anda <strong>tidak akan terekam ke log riwayat / cloud database</strong> demi mencegah pemalsuan lokasi (*Fake GPS*).
+                            </div>
+
+                            <!-- Form koordinat buatan untuk simulasi aman -->
+                            <div v-if="!useRealGPS" class="space-y-3 bg-slate-900/40 p-3 rounded-2xl border border-slate-850">
+                                <div class="grid grid-cols-2 gap-2">
+                                    <button
+                                      type="button"
+                                      @click="simulateLocation('kantor')"
+                                      class="py-1.5 px-2.5 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1 bg-slate-800 hover:bg-slate-700 text-teal-400 border border-teal-500/20"
+                                    >
+                                        <i class="fa-solid fa-location-crosshairs"></i> Di Area Kantor
+                                    </button>
+                                    <button
+                                      type="button"
+                                      @click="simulateLocation('rumah')"
+                                      class="py-1.5 px-2.5 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1 bg-slate-800 hover:bg-slate-700 text-indigo-400 border border-indigo-500/20"
+                                    >
+                                        <i class="fa-solid fa-house"></i> Di Rumah (WFA)
+                                    </button>
+                                </div>
+
+                                <div class="flex gap-3 pt-1">
+                                    <div class="flex-1">
+                                        <label class="block text-[10px] text-slate-500 mb-1">Latitude</label>
+                                        <input
+                                          type="number"
+                                          step="0.0001"
+                                          v-model.number="userCoords.lat"
+                                          class="w-full bg-slate-950 text-xs font-mono text-slate-200 border border-slate-800 rounded px-2 py-1 focus:outline-none"
+                                        />
+                                    </div>
+                                    <div class="flex-1">
+                                        <label class="block text-[10px] text-slate-500 mb-1">Longitude</label>
+                                        <input
+                                          type="number"
+                                          step="0.0001"
+                                          v-model.number="userCoords.lng"
+                                          class="w-full bg-slate-950 text-xs font-mono text-slate-200 border border-slate-800 rounded px-2 py-1 focus:outline-none"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Sisi Kanan: Ruang Absensi Geofence, Tombol Presensi & Radio -->
+                    <div class="lg:col-span-7 bg-slate-950 border border-slate-800 rounded-3xl p-6 flex flex-col justify-between shadow-xl">
+                        
+                        <div>
+                            <div class="flex justify-between items-center mb-6">
+                                <span class="text-[10px] uppercase font-bold tracking-widest text-indigo-400 bg-indigo-500/10 px-2.5 py-1 rounded-md">
+                                    PRESENSI PINTAR GEOFENCING
+                                </span>
+                                <span class="text-xs font-mono text-slate-300">
+                                    {{ getFormattedDate() }}
+                                </span>
+                            </div>
+
+                            <!-- Indikator Jarak -->
+                            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 mb-6">
+                                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                                    <div class="space-y-1">
+                                        <p class="text-xs text-slate-400">Jarak Anda ke Koordinat Kantor:</p>
+                                        <h4 class="text-3xl font-black text-white tracking-tight font-mono">
+                                            {{ getDistanceString() }}
+                                        </h4>
+                                    </div>
+
+                                    <div class="flex flex-col items-start sm:items-end">
+                                        <div v-if="isWithinRadius()" class="bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-3.5 py-1.5 rounded-full flex items-center gap-1.5 text-xs font-bold shadow-lg">
+                                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                                            Sesuai Area Presensi
+                                        </div>
+                                        <div v-else :class="config.lockLocation ? 'bg-rose-500/10 text-rose-400 border-rose-500/20' : 'bg-amber-500/10 text-amber-400 border-amber-500/20'" class="px-3.5 py-1.5 rounded-full flex items-center gap-1.5 text-xs font-bold shadow-lg border">
+                                            <i class="fa-solid" :class="config.lockLocation ? 'fa-circle-xmark' : 'fa-house-circle-check'"></i>
+                                            {{ config.lockLocation ? 'Diluar Area Kantor' : 'WFA / Bebas Diaktifkan' }}
+                                        </div>
+                                        <span class="text-[10px] text-slate-500 mt-1 font-semibold">
+                                            {{ config.lockLocation ? 'Radius Maksimal: ' + config.radius + ' meter' : 'Bisa Presensi Di Mana Saja' }}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <!-- Garis Indikator Visualisasi Jarak -->
+                                <div class="mt-4 bg-slate-950 rounded-full h-2 relative overflow-hidden border border-slate-800">
+                                    <div 
+                                      class="h-full rounded-full transition-all duration-500"
+                                      :class="isWithinRadius() ? 'bg-gradient-to-r from-emerald-500 to-teal-500' : 'bg-gradient-to-r from-rose-500 to-indigo-500'"
+                                      :style="{ width: getDistancePercentage() + '%' }"
+                                    ></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- PANEL RADIO KERJA (Tema Gelap Biru dari Screenshot_20260714-120947.png) -->
+                        <div class="bg-slate-900 border border-slate-850 rounded-2xl p-4 mb-6 relative overflow-hidden">
+                            <div class="absolute top-0 right-0 h-full w-1/3 bg-gradient-to-l from-brand-blue/5 to-transparent pointer-events-none"></div>
+                            
+                            <div class="flex items-center justify-between mb-3">
+                                <div class="flex items-center gap-2">
+                                    <div class="bg-brand-blue text-slate-950 w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold">
+                                        <i class="fa-solid fa-radio animate-pulse"></i>
+                                    </div>
+                                    <span class="text-xs font-bold tracking-wider uppercase text-slate-200">Radio Kerja Presensionbanceh</span>
+                                </div>
+                                <span v-if="radio.playing" class="text-[10px] text-brand-blue font-bold tracking-widest flex items-center gap-1">
+                                    <span class="inline-block w-1.5 h-1.5 rounded-full bg-brand-blue animate-ping"></span>
+                                    ON AIR
+                                </span>
+                                <span v-else class="text-[10px] text-slate-500 font-bold tracking-widest">OFFLINE</span>
+                            </div>
+
+                            <div class="flex items-center justify-between gap-4">
+                                <div class="flex-1 min-w-0">
+                                    <h5 class="text-xs font-bold text-slate-200 truncate">{{ radio.channels[radio.activeChannel].title }}</h5>
+                                    <p class="text-[10px] text-slate-400 truncate mt-0.5">{{ radio.channels[radio.activeChannel].desc }}</p>
+                                </div>
+
+                                <div class="flex items-center gap-2">
+                                    <select 
+                                      v-model="radio.activeChannel" 
+                                      @change="changeRadioChannel"
+                                      class="bg-slate-950 border border-slate-800 rounded-lg text-[11px] font-semibold text-slate-300 px-2.5 py-1.5 focus:outline-none focus:border-brand-blue"
+                                    >
+                                        <option v-for="(ch, idx) in radio.channels" :key="idx" :value="idx">
+                                            {{ ch.title }}
+                                        </option>
+                                    </select>
+
+                                    <button 
+                                      @click="toggleRadio"
+                                      class="w-9 h-9 rounded-full flex items-center justify-center text-xs transition duration-300 transform active:scale-95"
+                                      :class="radio.playing ? 'bg-rose-600 text-white shadow-lg' : 'bg-brand-blue text-slate-950 shadow-lg shadow-brand-blue/15'"
+                                    >
+                                        <i class="fa-solid" :class="radio.playing ? 'fa-stop' : 'fa-play'"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div v-if="radio.playing" class="flex items-end justify-center gap-0.5 h-4 mt-3">
+                                <span v-for="i in 12" :key="i" class="w-1 bg-brand-blue rounded-full animate-wave-slow" :style="{ animationDelay: (i * 0.1) + 's', height: '100%' }"></span>
+                            </div>
+                        </div>
+
+                        <!-- Tombol Presensi Masuk / Pulang -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <button
+                              @click="handleAttendance('Masuk')"
+                              class="group bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-slate-950 font-black py-4 px-6 rounded-2xl shadow-xl transition-all duration-300 transform active:scale-[0.98] flex items-center justify-between"
+                            >
+                                <div class="text-left">
+                                    <span class="text-[10px] text-emerald-950/80 uppercase font-black tracking-widest block mb-0.5">Mulai Shift</span>
+                                    <span class="text-lg tracking-tight">ABSEN MASUK</span>
+                                </div>
+                                <span class="bg-emerald-950/20 text-emerald-950 w-10 h-10 rounded-xl flex items-center justify-center text-lg group-hover:scale-110 transition-transform">
+                                    <i class="fa-solid fa-clock"></i>
+                                </span>
+                            </button>
+
+                            <button
+                              @click="handleAttendance('Pulang')"
+                              class="group bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white font-black py-4 px-6 rounded-2xl shadow-xl transition-all duration-300 transform active:scale-[0.98] flex items-center justify-between"
+                            >
+                                <div class="text-left">
+                                    <span class="text-[10px] text-rose-200/80 uppercase font-black tracking-widest block mb-0.5">Selesai Shift</span>
+                                    <span class="text-lg tracking-tight">ABSEN PULANG</span>
+                                </div>
+                                <span class="bg-rose-950/40 text-rose-100 w-10 h-10 rounded-xl flex items-center justify-center text-lg group-hover:scale-110 transition-transform">
+                                    <i class="fa-solid fa-right-from-bracket rotate-180"></i>
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- LOG ABSEN WORKER (Sync-based) -->
+                <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 shadow-xl">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                            <i class="fa-solid fa-list-check text-brand-blue"></i>
+                            Riwayat Presensi Terverifikasi Anda (Cloud)
+                        </h3>
+                        <span class="text-xs text-slate-400">Terbaca dari server pusat</span>
+                    </div>
+
+                    <div class="overflow-x-auto rounded-2xl border border-slate-900">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-900 text-slate-400 text-xs font-bold uppercase tracking-wider border-b border-slate-850">
+                                    <th class="p-4">Tanggal</th>
+                                    <th class="p-4">Jam</th>
+                                    <th class="p-4">Tipe Presensi</th>
+                                    <th class="p-4">Geolokasi</th>
+                                    <th class="p-4">Jarak</th>
+                                    <th class="p-4">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody class="text-sm divide-y divide-slate-900 text-slate-300 font-medium">
+                                <tr 
+                                  v-for="(log, idx) in myAttendanceLogs" 
+                                  :key="idx" 
+                                  class="hover:bg-slate-900/40 transition"
+                                >
+                                    <td class="p-4 text-white font-semibold font-mono">{{ log.tanggal }}</td>
+                                    <td class="p-4 font-mono">{{ log.jam }} WIB</td>
+                                    <td class="p-4">
+                                        <span class="px-2.5 py-1 rounded-lg text-xs font-bold" :class="log.tipe === 'Masuk' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'">
+                                            {{ log.tipe }}
+                                        </span>
+                                    </td>
+                                    <td class="p-4 text-xs font-mono text-slate-400">{{ log.koordinat }}</td>
+                                    <td class="p-4 font-mono text-slate-300">{{ log.jarak }}</td>
+                                    <td class="p-4">
+                                        <span class="text-xs flex items-center gap-1" :class="log.status.includes('Sesuai') ? 'text-emerald-400' : 'text-indigo-400'">
+                                            <i class="fa-solid" :class="log.status.includes('Sesuai') ? 'fa-circle-check' : 'fa-house-circle-check'"></i>
+                                            {{ log.status }}
+                                        </span>
+                                    </td>
+                                </tr>
+                                <tr v-if="myAttendanceLogs.length === 0">
+                                    <td colspan="6" class="p-8 text-center text-slate-500 font-medium">
+                                        <i class="fa-solid fa-cloud text-3xl mb-3 block text-slate-600"></i>
+                                        Belum ada riwayat presensi riil tercatat untuk perangkat/perusahaan hari ini.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ADMIN VIEW PORTAL -->
+            <div v-if="currentView === 'admin' && currentUser && currentUser.isAdmin" class="space-y-6 animate-fade-in">
+                
+                <!-- Info Atas Admin -->
+                <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 shadow-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                    <div>
+                        <span class="text-[10px] uppercase font-bold tracking-widest text-indigo-400 bg-indigo-500/10 px-2.5 py-1 rounded-md">
+                            ADMINISTRATOR PORTAL (REALTIME CLOUD)
+                        </span>
+                        <h2 class="text-2xl font-black tracking-tight text-white mt-2">
+                            Presensionbanceh Admin Panel
+                        </h2>
+                    </div>
+
+                    <!-- Switch Mode Maintenance -->
+                    <div class="flex items-center gap-4 bg-slate-900 border border-slate-850 p-3 rounded-2xl w-full md:w-auto">
+                        <div>
+                            <p class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Mode Maintenance Sistem</p>
+                            <p class="text-xs text-slate-500">Kunci seluruh layar HP karyawan</p>
+                        </div>
+                        <button
+                          type="button"
+                          @click="toggleMaintenance"
+                          class="relative inline-flex h-7 w-14 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none"
+                          :class="config.maintenanceMode ? 'bg-rose-500' : 'bg-slate-700'"
+                        >
+                            <span
+                              class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out"
+                              :class="config.maintenanceMode ? 'translate-x-7' : 'translate-x-0'"
+                            ></span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Sub Menu Admin Tabs -->
+                <div class="flex flex-wrap gap-2 border-b border-slate-800 pb-1">
+                    <button
+                      @click="adminTab = 'dashboard'"
+                      class="px-5 py-3 text-xs font-bold rounded-xl transition flex items-center gap-2"
+                      :class="adminTab === 'dashboard' ? 'bg-gradient-to-r from-indigo-500 to-purple-500 text-white shadow' : 'bg-slate-950 hover:bg-slate-900 text-slate-400 border border-slate-850'"
+                    >
+                        <i class="fa-solid fa-chart-line"></i> Dashboard Ringkasan
+                    </button>
+                    <button
+                      @click="adminTab = 'settings'"
+                      class="px-5 py-3 text-xs font-bold rounded-xl transition flex items-center gap-2"
+                      :class="adminTab === 'settings' ? 'bg-gradient-to-r from-indigo-500 to-purple-500 text-white shadow' : 'bg-slate-950 hover:bg-slate-900 text-slate-400 border border-slate-850'"
+                    >
+                        <i class="fa-solid fa-gears"></i> Pengaturan Presensi & Lokasi
+                    </button>
+                    <button
+                      @click="adminTab = 'employees'"
+                      class="px-5 py-3 text-xs font-bold rounded-xl transition flex items-center gap-2"
+                      :class="adminTab === 'employees' ? 'bg-gradient-to-r from-indigo-500 to-purple-500 text-white shadow' : 'bg-slate-950 hover:bg-slate-900 text-slate-400 border border-slate-850'"
+                    >
+                        <i class="fa-solid fa-users-gear"></i> Registrasi & Karyawan
+                    </button>
+                    <button
+                      @click="adminTab = 'reports'"
+                      class="px-5 py-3 text-xs font-bold rounded-xl transition flex items-center gap-2"
+                      :class="adminTab === 'reports' ? 'bg-gradient-to-r from-indigo-500 to-purple-500 text-white shadow' : 'bg-slate-950 hover:bg-slate-900 text-slate-400 border border-slate-850'"
+                    >
+                        <i class="fa-solid fa-file-invoice"></i> Laporan Log Presensi
+                    </button>
+                </div>
+
+                <!-- SUB-TAB ADMIN: DASHBOARD -->
+                <div v-if="adminTab === 'dashboard'" class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+                        <div class="absolute top-0 right-0 w-24 h-24 bg-teal-500/5 rounded-full blur-2xl"></div>
+                        <div class="text-teal-400 text-2xl mb-4"><i class="fa-solid fa-users"></i></div>
+                        <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Total Karyawan Terdaftar</p>
+                        <h4 class="text-3xl font-black text-white mt-1 font-mono">{{ employees.length }} Orang</h4>
+                        <p class="text-[11px] text-slate-500 mt-2">Daftarkan pekerja baru di menu Karyawan</p>
+                    </div>
+
+                    <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+                        <div class="absolute top-0 right-0 w-24 h-24 bg-indigo-500/5 rounded-full blur-2xl"></div>
+                        <div class="text-indigo-400 text-2xl mb-4"><i class="fa-solid fa-clock-rotate-left"></i></div>
+                        <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Total Presensi Cloud</p>
+                        <h4 class="text-3xl font-black text-white mt-1 font-mono">{{ attendanceLogs.length }} Entri</h4>
+                        <p class="text-[11px] text-slate-500 mt-2">Data log tersinkron secara real-time</p>
+                    </div>
+
+                    <div class="bg-slate-950 border border-slate-800 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+                        <div class="absolute top-0 right-0 w-24 h-24 bg-purple-500/5 rounded-full blur-2xl"></div>
+                        <div class="text-purple-400 text-2xl mb-4"><i class="fa-solid fa-location-dot"></i></div>
+                        <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Status Aturan Radius Lokasi</p>
+                        <h4 class="text-2xl font-black mt-2 tracking-tight" :class="config.lockLocation ? 'text-emerald-400' : 'text-amber-400'">
+                            {{ config.lockLocation ? 'WAJIB LOKASI KANTOR' : 'BEBAS LOKASI (HOME/WFA)' }}
+                        </h4>
+                        <p class="text-[11px] text-slate-500 mt-2">Dapat diubah bebas di menu pengaturan</p>
+                    </div>
+
+                    <div class="md:col-span-3 bg-slate-950 border border-slate-800 rounded-3xl p-6 shadow-xl">
+                        <h3 class="text-lg font-bold text-white mb-4">Informasi Operasional Sistem</h3>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div class="bg-slate-900 border border-slate-850 p-4 rounded-2xl flex items-center justify-between">
+                                <div>
+                                    <span class="text-xs text-slate-400 block">Jadwal Hari Kerja Presensi</span>
+                                    <span class="text-sm font-semibold text-white mt-1 block">
+                                        {{ getActiveDaysString() }}
+                                    </span>
+                                </div>
+                                <i class="fa-solid fa-calendar-days text-teal-400 text-xl"></i>
+                            </div>
+
+                            <div class="bg-slate-900 border border-slate-850 p-4 rounded-2xl flex items-center justify-between">
+                                <div>
+                                    <span class="text-xs text-slate-400 block">Jam Pelayanan Absen</span>
+                                    <span class="text-sm font-semibold text-white mt-1 block">
+                                        {{ config.jamMulai }} WIB s/d {{ config.jamSelesai }} WIB
+                                    </span>
+                                </div>
+                                <i class="fa-solid fa-hourglass-half text-indigo-400 text-xl"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SUB-TAB ADMIN: SETTINGS -->
+                <div v-if="adminTab === 'settings'" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <div class="lg:col-span-7 bg-slate-950 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-6">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div>
+                                <h3 class="text-lg font-bold text-white">Parameter Lokasi & Keamanan Geofencing</h3>
+                                <p class="text-xs text-slate-400 mt-1">
+                                    Atur nama kantor, alamat fisik koordinat maps, dan toleransi radius (geofence).
+                                </p>
+                            </div>
+                            <!-- AMBIL GPS ADMIN SEBAGAI KOORDINAT KANTOR SECARA REALTIME -->
+                            <button
+                              type="button"
+                              @click="getAdminCurrentLocation"
+                              class="shrink-0 bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-400 hover:to-emerald-400 text-slate-950 font-black py-2.5 px-4 rounded-xl text-xs transition flex items-center justify-center gap-1.5 shadow-lg shadow-teal-500/10 active:scale-95"
+                            >
+                                <i class="fa-solid fa-location-crosshairs animate-pulse"></i>
+                                Gunakan Lokasi GPS Saya Saat Ini
+                            </button>
+                        </div>
+
+                        <div class="space-y-4">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-400 mb-1.5 uppercase tracking-wider">Nama Kantor</label>
+                                    <input
+                                      type="text"
+                                      v-model="config.namaKantor"
+                                      @input="saveConfig"
+                                      class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-400 mb-1.5 uppercase tracking-wider">Alamat Kantor</label>
+                                    <input
+                                      type="text"
+                                      v-model="config.alamatKantor"
+                                      @input="saveConfig"
+                                      class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
+                                    />
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-3 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-400 mb-1.5 uppercase tracking-wider">Latitude</label>
+                                    <input
+                                      type="number"
+                                      step="0.000001"
+                                      v-model.number="config.lat"
+                                      @input="saveConfig"
+                                      class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500 font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-400 mb-1.5 uppercase tracking-wider">Longitude</label>
+                                    <input
+                                      type="number"
+                                      step="0.000001"
+                                      v-model.number="config.lng"
+                                      @input="saveConfig"
+                                      class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500 font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-400 mb-1.5 uppercase tracking-wider">Radius (Meter)</label>
+                                    <input
+                                      type="number"
+                                      v-model.number="config.radius"
+                                      @input="saveConfig"
+                                      class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500 font-mono"
+                                    />
+                                </div>
+                            </div>
+
+                            <!-- Lock Aturan Lokasi -->
+                            <div class="bg-slate-900 border border-slate-850 p-4 rounded-2xl flex items-center justify-between">
+                                <div>
+                                    <span class="text-sm font-bold text-slate-200 block">Wajibkan Presensi di Lokasi Kantor</span>
+                                    <span class="text-xs text-slate-400 mt-1 max-w-[400px] block font-light leading-normal">
+                                        Jika aktif, pekerja wajib berada di dalam radius kantor. Jika dimatikan, pekerja bebas absen dari mana saja (Rumah / WFA).
+                                    </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  @click="toggleLocationLock"
+                                  class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none"
+                                  :class="config.lockLocation ? 'bg-teal-500' : 'bg-slate-700'"
+                                >
+                                    <span
+                                      class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out"
+                                      :class="config.lockLocation ? 'translate-x-5' : 'translate-x-0'"
+                                    ></span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Jam & Hari Kerja Terpilih -->
+                    <div class="lg:col-span-5 bg-slate-950 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-6">
+                        <div>
+                            <h3 class="text-lg font-bold text-white">Waktu & Jadwal Hari Absen</h3>
+                            <p class="text-xs text-slate-400 mt-1">Atur batasan jam kerja dan hari yang valid untuk presensi.</p>
+                        </div>
+
+                        <div class="space-y-4">
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-400 mb-1.5 uppercase tracking-wider">Mulai Jam Kerja</label>
+                                    <input
+                                      type="time"
+                                      v-model="config.jamMulai"
+                                      @input="saveConfig"
+                                      class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500 font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-400 mb-1.5 uppercase tracking-wider">Selesai Jam Kerja</label>
+                                    <input
+                                      type="time"
+                                      v-model="config.jamSelesai"
+                                      @input="saveConfig"
+                                      class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500 font-mono"
+                                    />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold text-slate-400 mb-2 uppercase tracking-wider">Hari Operasional Kerja</label>
+                                <div class="space-y-2 bg-slate-900/60 border border-slate-850 p-4 rounded-2xl">
+                                    <div v-for="(active, hari) in config.hariKerja" :key="hari" class="flex items-center justify-between">
+                                        <span class="text-sm font-semibold text-slate-300">{{ hari }}</span>
+                                        <button
+                                          type="button"
+                                          @click="toggleWorkDay(hari)"
+                                          class="px-3 py-1 text-[11px] font-bold rounded-lg border transition"
+                                          :class="active ? 'bg-indigo-500/10 border-indigo-500 text-indigo-300' : 'bg-slate-950 border-slate-850 text-slate-500'"
+                                        >
+                                            {{ active ? 'Bisa Absen' : 'Libur' }}
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SUB-TAB ADMIN: EMPLOYEES -->
+                <div v-if="adminTab === 'employees'" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <div class="lg:col-span-5 bg-slate-950 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-6">
+                        <div>
+                            <h3 class="text-lg font-bold text-white">Registrasi Karyawan Baru</h3>
+                            <p class="text-xs text-slate-400 mt-1">Registrasikan data login untuk para pekerja disini.</p>
+                        </div>
+
+                        <form @submit.prevent="handleRegisterEmployee" class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-400 mb-1.5 uppercase tracking-wider">Nama Lengkap</label>
+                                <input
+                                  type="text"
+                                  required
+                                  placeholder="Contoh: Muhammad Fajri"
+                                  v-model="regNama"
+                                  class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
+                                />
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold text-slate-400 mb-1.5 uppercase tracking-wider">Nomor Karyawan (NK)</label>
+                                <input
+                                  type="text"
+                                  required
+                                  placeholder="Contoh: 1004"
+                                  v-model="regNK"
+                                  class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500 font-mono"
+                                />
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold text-slate-400 mb-1.5 uppercase tracking-wider">Password Awal</label>
+                                <input
+                                  type="password"
+                                  required
+                                  placeholder="Sandi login karyawan"
+                                  v-model="regPassword"
+                                  class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
+                                />
+                            </div>
+
+                            <button
+                              type="submit"
+                              class="w-full py-3 bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-400 hover:to-purple-400 text-white font-bold rounded-xl text-sm transition shadow-lg"
+                            >
+                                <i class="fa-solid fa-user-plus mr-2"></i>Daftarkan Karyawan
+                              <span v-if="connectionStatus !== 'connected'" class="text-[9px] block text-rose-300 font-light mt-0.5">(Simpan Lokal)</span>
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Database Karyawan Aktif -->
+                    <div class="lg:col-span-7 bg-slate-950 border border-slate-800 rounded-3xl p-6 shadow-xl flex flex-col justify-between">
+                        <div>
+                            <h3 class="text-lg font-bold text-white mb-4">Database Karyawan Aktif (Awan Server)</h3>
+                            
+                            <div class="overflow-x-auto rounded-2xl border border-slate-900">
+                                <table class="w-full text-left border-collapse">
+                                    <thead>
+                                        <tr class="bg-slate-900 text-slate-400 text-xs font-bold uppercase tracking-wider border-b border-slate-850">
+                                            <th class="p-4">NK</th>
+                                            <th class="p-4">Nama</th>
+                                            <th class="p-4">Password</th>
+                                            <th class="p-4 text-center">Tindakan</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="text-sm divide-y divide-slate-900 text-slate-300">
+                                        <tr v-for="emp in employees" :key="emp.NK" class="hover:bg-slate-900/40 transition">
+                                            <td class="p-4 font-mono font-bold text-white">{{ emp.NK }}</td>
+                                            <td class="p-4 font-semibold">{{ emp.nama }}</td>
+                                            <td class="p-4 font-mono text-xs text-slate-400">{{ emp.password }}</td>
+                                            <td class="p-4 text-center">
+                                                <button
+                                                  type="button"
+                                                  @click="confirmDeleteEmployee(emp.NK)"
+                                                  class="bg-rose-950/40 hover:bg-rose-900/60 border border-rose-800 text-rose-300 p-2 rounded-xl text-xs transition"
+                                                >
+                                                    <i class="fa-solid fa-trash"></i> Hapus
+                                                </button>
+                                            </td>
+                                        </tr>
+                                        <tr v-if="employees.length === 0">
+                                            <td colspan="4" class="p-8 text-center text-slate-500">
+                                                Belum ada karyawan terdaftar. Gunakan formulir di samping untuk mendaftar.
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SUB-TAB ADMIN: REPORTS -->
+                <div v-if="adminTab === 'reports'" class="bg-slate-950 border border-slate-800 rounded-3xl p-6 shadow-xl">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+                        <div>
+                            <h3 class="text-lg font-bold text-white">Rekapitulasi Log Presensi Pegawai</h3>
+                            <p class="text-xs text-slate-400 mt-1 font-light">Data sinkronisasi riil dari perangkat karyawan melalui database cloud.</p>
+                        </div>
+                        
+                        <button
+                          @click="confirmClearAllLogs"
+                          class="bg-rose-950/40 hover:bg-rose-900/60 border border-rose-800 text-rose-300 px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+                        >
+                            <i class="fa-solid fa-trash-can"></i> Bersihkan Semua Log
+                        </button>
+                    </div>
+
+                    <div class="overflow-x-auto rounded-2xl border border-slate-900">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-900 text-slate-400 text-xs font-bold uppercase tracking-wider border-b border-slate-850">
+                                    <th class="p-4">Pegawai</th>
+                                    <th class="p-4">NK</th>
+                                    <th class="p-4">Waktu</th>
+                                    <th class="p-4">Tipe</th>
+                                    <th class="p-4">Lokasi Absen</th>
+                                    <th class="p-4">Jarak</th>
+                                    <th class="p-4">Status Geofence</th>
+                                </tr>
+                            </thead>
+                            <tbody class="text-sm divide-y divide-slate-900 text-slate-300 font-medium">
+                                <tr v-for="(log, idx) in attendanceLogs" :key="idx" class="hover:bg-slate-900/40 transition">
+                                    <td class="p-4 font-semibold text-white">{{ log.nama }}</td>
+                                    <td class="p-4 font-mono text-xs">{{ log.NK }}</td>
+                                    <td class="p-4 font-mono text-xs">
+                                        {{ log.tanggal }} @ {{ log.jam }} WIB
+                                    </td>
+                                    <td class="p-4">
+                                        <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold" :class="log.tipe === 'Masuk' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'">
+                                            {{ log.tipe }}
+                                        </span>
+                                    </td>
+                                    <td class="p-4 text-xs font-mono text-slate-400">{{ log.koordinat }}</td>
+                                    <td class="p-4 font-mono text-xs">{{ log.jarak }}</td>
+                                    <td class="p-4">
+                                        <span class="text-xs font-semibold flex items-center gap-1.5" :class="log.status.includes('Sesuai') ? 'text-emerald-400' : 'text-indigo-400'">
+                                            <i class="fa-solid" :class="log.status.includes('Sesuai') ? 'fa-circle-check' : 'fa-house-circle-check'"></i>
+                                            {{ log.status }}
+                                        </span>
+                                    </td>
+                                </tr>
+                                <tr v-if="attendanceLogs.length === 0">
+                                    <td colspan="7" class="p-8 text-center text-slate-500">
+                                        Belum ada entri presensi riil yang masuk. (Ingat: Presensi menggunakan mode simulasi tidak dicatat di riwayat).
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+
+        <!-- Kaki Halaman (Footer) -->
+        <footer class="bg-slate-950 border-t border-slate-900 py-6 mt-12">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4 text-slate-500 text-xs">
+                <div>
+                    <span class="font-semibold text-slate-400">Presensionbanceh</span> &copy; 2026. Hak Cipta Dilindungi Undang-Undang.
+                </div>
+                <div class="flex gap-4">
+                    <span class="hover:text-slate-300 transition cursor-pointer">Syarat & Ketentuan</span>
+                    <span>&bull;</span>
+                    <span class="hover:text-slate-300 transition cursor-pointer">Hubungi Kami</span>
+                </div>
+            </div>
+        </footer>
+
+    </div>
+
+    <!-- FIREBASE AND VUE IMPORT MODULE -->
+    <script>
+        const appId = 'presensionbanceh-cloud-v1'; 
+        
+        // SINKRONISASI KREATOR: Mengintegrasikan Firebase Config Milik Hafidzul Secara Sempurna!
+        const firebaseConfig = {
+            apiKey: "AIzaSyAE400BRmvxTQUQHTyy_0GDjeE_csLD8Bc",
+            authDomain: "presension-5513d.firebaseapp.com",
+            projectId: "presension-5513d",
+            storageBucket: "presension-5513d.firebasestorage.app",
+            messagingSenderId: "584286619302",
+            appId: "1:584286619302:web:354b2dafe44181ebaf1667"
+        };
+
+        let db = null;
+        let auth = null;
+        let firebaseReady = false;
+
+        // Inisialisasi Firebase secara aman menggunakan API global/compat
+        if (window.firebase && firebaseConfig && firebaseConfig.apiKey) {
+            try {
+                const app = firebase.initializeApp(firebaseConfig);
+                db = firebase.firestore(app);
+                auth = firebase.auth(app);
+                firebaseReady = true;
+                console.log("Firebase milik Hafidzul berhasil diinisialisasi pada path /artifacts/" + appId);
+            } catch (err) {
+                console.error("Gagal melakukan inisialisasi Firebase:", err);
+            }
+        }
+
+        const { createApp, ref, computed, watch, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                // Database fallback lokal jika koneksi firebase terputus
+                const defaultEmployees = [
+                    { nama: "Budi Santoso", NK: "1001", password: "3214budi" },
+                    { nama: "Siti Aminah", NK: "1002", password: "8888siti" },
+                    { nama: "Andi Wijaya", NK: "1003", password: "9999andi" }
+                ];
+                
+                const defaultConfig = {
+                    namaKantor: "Kantor Pusat Presensionbanceh",
+                    alamatKantor: "Jl. T. Nyak Arief No.12, Banda Aceh, Aceh",
+                    lat: 5.5617, 
+                    lng: 95.3190,
+                    radius: 150, 
+                    lockLocation: true, 
+                    jamMulai: "07:00",
+                    jamSelesai: "17:00",
+                    hariKerja: {
+                        "Senin": true,
+                        "Selasa": true,
+                        "Rabu": true,
+                        "Kamis": true,
+                        "Jumat": true,
+                        "Sabtu": false,
+                        "Minggu": false
+                    },
+                    maintenanceMode: false
+                };
+
+                // States
+                const connectionStatus = ref('offline');
+                const employees = ref([...defaultEmployees]);
+                const attendanceLogs = ref([]);
+                const config = ref({ ...defaultConfig });
+
+                const currentUser = ref(null);
+                const currentView = ref('login');
+                const isAdminLogin = ref(false);
+                const resetModalOpen = ref(false);
+                const toasts = ref([]);
+
+                // Confirm Modal State
+                const confirmModal = ref({
+                    isOpen: false,
+                    title: '',
+                    message: '',
+                    onConfirm: null
+                });
+
+                // Input Formulir
+                const loginNK = ref('');
+                const loginPassword = ref('');
+                const adminPassword = ref('');
+                const adminTab = ref('dashboard');
+
+                // Registrasi Karyawan
+                const regNama = ref('');
+                const regNK = ref('');
+                const regPassword = ref('');
+
+                // Bypass Maintenance Admin State
+                const showAdminLoginInMaintenance = ref(false);
+                const adminMaintenancePassword = ref('');
+
+                // Reset Password
+                const resetNK = ref('');
+                const resetMethod = ref('first');
+                const resetCharValue = ref('');
+                const resetNewPassword = ref('');
+
+                // GPS & Koordinat simulator
+                const userCoords = ref({ lat: 5.5618, lng: 95.3191 }); 
+                const useRealGPS = ref(false);
+                const gpsError = ref(null);
+                let gpsWatcherId = null;
+
+                // Audio Synthesizer Radio Ambient
+                const radio = ref({
+                    playing: false,
+                    activeChannel: 0,
+                    audioCtx: null,
+                    ambientInterval: null,
+                    channels: [
+                        { title: "Chime Synth Ambient", desc: "Suara lonceng lembut untuk fokus bekerja" },
+                        { title: "Deep Space Focus Drone", desc: "Suara frekuensi rendah penenang pikiran" },
+                        { title: "Cosmic Melodic Chill", desc: "Generator melodi santai atmosferik luar angkasa" }
+                    ]
+                });
+
+                // MENDAPATKAN LOKASI PERANGKAT ADMIN & REVERSE GEOCODING
+                const getAdminCurrentLocation = () => {
+                    if (!navigator.geolocation) {
+                        showToast("error", "Perangkat Anda tidak mendukung pelacakan Geolocation.");
+                        return;
+                    }
+                    showToast("info", "Sedang membaca koordinat GPS perangkat Anda...");
+                    navigator.geolocation.getCurrentPosition(
+                        async (pos) => {
+                            config.value.lat = parseFloat(pos.coords.latitude.toFixed(6));
+                            config.value.lng = parseFloat(pos.coords.longitude.toFixed(6));
+                            
+                            showToast("info", "GPS Berhasil didapatkan! Sedang mencari nama alamat...");
+                            
+                            // Ambil nama alamat otomatis via Nominatim OpenStreetMap
+                            try {
+                                const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}&zoom=18&addressdetails=1`);
+                                const data = await res.json();
+                                if (data && data.display_name) {
+                                    config.value.alamatKantor = data.display_name;
+                                }
+                            } catch (err) {
+                                console.error("Gagal reverse geocoding alamat:", err);
+                            }
+                            
+                            saveConfig();
+                            showToast("success", "Lokasi & Alamat kantor berhasil disesuaikan dengan GPS HP Admin!");
+                        },
+                        (err) => {
+                            const errorLog = {
+                                code: err.code,
+                                message: err.message || "Unknown Geolocation Error"
+                            };
+                            console.error("Admin GPS Read Error Details:", JSON.stringify(errorLog));
+                            if (err.code === 1) {
+                                showToast("error", "Akses GPS diblokir browser. Izinkan lokasi terlebih dahulu.");
+                            } else {
+                                showToast("error", "Gagal membaca GPS HP Anda. Coba lagi.");
+                            }
+                        },
+                        { enableHighAccuracy: true, timeout: 8000 }
+                    );
+                };
+
+                // Firebase Realtime Sync Setup
+                const syncDatabase = async () => {
+                    if (!firebaseReady || !db || !auth) {
+                        connectionStatus.value = 'offline';
+                        loadLocalCache();
+                        return;
+                    }
+
+                    connectionStatus.value = 'connecting';
+
+                    try {
+                        let userCredential;
+                        // Login secara Anonim untuk mengamankan jalur baca-tulis
+                        userCredential = await auth.signInAnonymously();
+
+                        if (!userCredential || !auth.currentUser) {
+                            connectionStatus.value = 'error';
+                            loadLocalCache();
+                            return;
+                        }
+
+                        connectionStatus.value = 'connected';
+                        showToast("success", "Terhubung secara real-time ke Firebase milik Hafidzul!");
+
+                        // 1. Sinkronisasi Config
+                        const configDocRef = db.doc(`artifacts/${appId}/public/data/config/global`);
+                        configDocRef.onSnapshot((snap) => {
+                            if (snap.exists) {
+                                config.value = { ...defaultConfig, ...snap.data() };
+                            } else {
+                                // Buat dokumen awal di cloud jika belum ada
+                                configDocRef.set(defaultConfig);
+                            }
+                        }, (err) => {
+                            console.error("Error config snapshot:", err);
+                        });
+
+                        // 2. Sinkronisasi Employees
+                        const empColRef = db.collection(`artifacts/${appId}/public/data/employees`);
+                        empColRef.onSnapshot((snap) => {
+                            const cloudEmps = [];
+                            snap.forEach((doc) => {
+                                cloudEmps.push(doc.data());
+                            });
+                            if (cloudEmps.length > 0) {
+                                employees.value = cloudEmps;
+                            } else {
+                                defaultEmployees.forEach((emp) => {
+                                    db.doc(`artifacts/${appId}/public/data/employees/${emp.NK}`).set(emp);
+                                });
+                            }
+                        }, (err) => {
+                            console.error("Error employees snapshot:", err);
+                        });
+
+                        // 3. Sinkronisasi Logs
+                        const logsColRef = db.collection(`artifacts/${appId}/public/data/logs`);
+                        logsColRef.onSnapshot((snap) => {
+                            const cloudLogs = [];
+                            snap.forEach((doc) => {
+                                cloudLogs.push(doc.data());
+                            });
+                            attendanceLogs.value = cloudLogs.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+                        }, (err) => {
+                            console.error("Error logs snapshot:", err);
+                        });
+
+                    } catch (err) {
+                        console.error("Firebase auth/sync error:", err);
+                        connectionStatus.value = 'error';
+                        loadLocalCache();
+                    }
+                };
+
+                // Fallback Cache Lokal
+                const loadLocalCache = () => {
+                    const localEmps = localStorage.getItem('presensi_employees');
+                    if (localEmps) employees.value = JSON.parse(localEmps);
+
+                    const localLogs = localStorage.getItem('presensi_logs');
+                    if (localLogs) attendanceLogs.value = JSON.parse(localLogs);
+
+                    const localConfig = localStorage.getItem('presensi_config');
+                    if (localConfig) config.value = { ...defaultConfig, ...JSON.parse(localConfig) };
+                };
+
+                // Simpan lokal cadangan ketika ada perubahan data
+                watch(config, (newVal) => {
+                    localStorage.setItem('presensi_config', JSON.stringify(newVal));
+                }, { deep: true });
+
+                watch(employees, (newVal) => {
+                    localStorage.setItem('presensi_employees', JSON.stringify(newVal));
+                }, { deep: true });
+
+                watch(attendanceLogs, (newVal) => {
+                    localStorage.setItem('presensi_logs', JSON.stringify(newVal));
+                }, { deep: true });
+
+                // Menangani Real GPS Device
+                watch(useRealGPS, (active) => {
+                    if (active) {
+                        if (!navigator.geolocation) {
+                            showToast("error", "Perangkat Anda tidak mendukung pelacakan Geolocation.");
+                            useRealGPS.value = false;
+                            return;
+                        }
+                        gpsWatcherId = navigator.geolocation.watchPosition(
+                            (pos) => {
+                                userCoords.value.lat = pos.coords.latitude;
+                                userCoords.value.lng = pos.coords.longitude;
+                                gpsError.value = null;
+                            },
+                            (err) => {
+                                const errorLog = {
+                                    code: err.code,
+                                    message: err.message || "Unknown Geolocation Error"
+                                };
+                                console.error("GPS Watch Error Details:", JSON.stringify(errorLog));
+                                
+                                if (err.code === 1) {
+                                    gpsError.value = "Sandbox Geofence Blocker: Akses lokasi diblokir oleh browser atau dibatasi oleh pengaturan sistem pratinjau (Iframe).";
+                                    showToast("error", "Akses GPS Terblokir kebijakan Sandbox Iframe.");
+                                } else if (err.code === 2) {
+                                    gpsError.value = "Sinyal GPS terputus atau tidak dapat diperoleh dari satelit/perangkat Anda.";
+                                    showToast("warning", "Sinyal GPS lemah.");
+                                } else {
+                                    gpsError.value = `GPS Timeout/Error (${err.message || 'Gagal memperoleh koordinat'}). Coba gunakan simulasi atau buka di jendela baru.`;
+                                    showToast("warning", "Gagal mendapatkan koordinat terbaru.");
+                                }
+                                useRealGPS.value = false;
+                            },
+                            { enableHighAccuracy: true, timeout: 8000 }
+                        );
+                    } else {
+                        if (gpsWatcherId !== null) {
+                            navigator.geolocation.clearWatch(gpsWatcherId);
+                            gpsWatcherId = null;
+                        }
+                    }
+                });
+
+                const openInNewTab = () => {
+                    const html = document.documentElement.outerHTML;
+                    const blob = new Blob([html], { type: "text/html" });
+                    const url = URL.createObjectURL(blob);
+                    window.open(url, "_blank");
+                };
+
+                // Rumus Jarak Lingkaran Besar (Haversine Formula)
+                const calculateDistance = (lat1, lon1, lat2, lon2) => {
+                    const R = 6371e3; // Radius Bumi dalam meter
+                    const phi1 = (lat1 * Math.PI) / 180;
+                    const phi2 = (lat2 * Math.PI) / 180;
+                    const deltaPhi = ((lat2 - lat1) * Math.PI) / 180;
+                    const deltaLambda = ((lon2 - lon1) * Math.PI) / 180;
+
+                    const a = Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
+                              Math.cos(phi1) * Math.cos(phi2) *
+                              Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
+                    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+                    return R * c; 
+                };
+
+                const getDistanceString = () => {
+                    const dist = calculateDistance(userCoords.value.lat, userCoords.value.lng, config.value.lat, config.value.lng);
+                    if (dist < 1000) {
+                        return `${Math.round(dist)} meter`;
+                    } else {
+                        return `${(dist / 1000).toFixed(2)} km`;
+                    }
+                };
+
+                const isWithinRadius = () => {
+                    if (!config.value.lockLocation) return true;
+                    const dist = calculateDistance(userCoords.value.lat, userCoords.value.lng, config.value.lat, config.value.lng);
+                    return dist <= config.value.radius;
+                };
+
+                const getDistancePercentage = () => {
+                    const dist = calculateDistance(userCoords.value.lat, userCoords.value.lng, config.value.lat, config.value.lng);
+                    const totalLimit = (config.value.radius || 150) * 2;
+                    return Math.min(100, Math.max(8, (1 - (dist / totalLimit)) * 100));
+                };
+
+                const simulateLocation = (preset) => {
+                    if (preset === 'kantor') {
+                        userCoords.value.lat = config.value.lat + 0.0002;
+                        userCoords.value.lng = config.value.lng + 0.0001;
+                        showToast("info", "Simulasi: Berada di dalam radius kantor.");
+                    } else {
+                        userCoords.value.lat = config.value.lat + 0.012;
+                        userCoords.value.lng = config.value.lng + 0.015;
+                        showToast("warning", "Simulasi: Berada di rumah (diluar radius).");
+                    }
+                };
+
+                const getFormattedDate = () => {
+                    return new Date().toLocaleDateString('id-ID', {
+                        weekday: 'long',
+                        year: 'numeric',
+                        month: 'long',
+                        day: 'numeric'
+                    });
+                };
+
+                const showToast = (type, message) => {
+                    const id = Date.now();
+                    toasts.value.push({ id, type, message });
+                    setTimeout(() => {
+                        toasts.value = toasts.value.filter((t) => t.id !== id);
+                    }, 4000);
+                };
+
+                const getActiveDaysString = () => {
+                    return Object.entries(config.value.hariKerja)
+                        .filter(([_, active]) => active)
+                        .map(([day]) => day)
+                        .join(', ') || "Tidak ada hari aktif";
+                };
+
+                const triggerConfirm = (title, message, callback) => {
+                    confirmModal.value.title = title;
+                    confirmModal.value.message = message;
+                    confirmModal.value.onConfirm = callback;
+                    confirmModal.value.isOpen = true;
+                };
+
+                const executeConfirm = () => {
+                    if (confirmModal.value.onConfirm) {
+                        confirmModal.value.onConfirm();
+                    }
+                    confirmModal.value.isOpen = false;
+                };
+
+                // PROSES KIRIM PRESENSI DENGAN INTEGRASI CLOUD DATABASE
+                const handleAttendance = async (tipe) => {
+                    // Proteksi Lokasi Geofence Simulasi
+                    if (!useRealGPS.value) {
+                        showToast("error", "Presensi Ditolak!\nDeteksi Geofence mendeteksi Anda menggunakan lokasi simulasi. Presensi nyata wajib menggunakan GPS HP Aktif.");
+                        return;
+                    }
+
+                    const now = new Date();
+                    const dayNames = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+                    const currentDay = dayNames[now.getDay()];
+
+                    if (!config.value.hariKerja[currentDay]) {
+                        showToast("error", `Presensi ditutup hari ini (${currentDay})!`);
+                        return;
+                    }
+
+                    const currentHourString = now.toTimeString().split(' ')[0].substring(0, 5);
+                    if (currentHourString < config.value.jamMulai || currentHourString > config.value.jamSelesai) {
+                        showToast("error", `Presensi diluar batas operasional (${config.value.jamMulai} - ${config.value.jamSelesai})`);
+                        return;
+                    }
+
+                    const dist = calculateDistance(userCoords.value.lat, userCoords.value.lng, config.value.lat, config.value.lng);
+                    const validLocation = !config.value.lockLocation || dist <= config.value.radius;
+
+                    if (!validLocation) {
+                        showToast("error", `Gagal! Anda berada di luar jangkauan kantor. Jarak: ${getDistanceString()}`);
+                        return;
+                    }
+
+                    const dateStr = now.toISOString().split('T')[0];
+                    const timeStr = now.toTimeString().split(' ')[0];
+
+                    const existToday = attendanceLogs.value.some(
+                        (log) => log.NK === currentUser.value.NK && log.tanggal === dateStr && log.tipe === tipe
+                    );
+
+                    if (existToday) {
+                        showToast("warning", `Anda telah mengisi presensi ${tipe} hari ini.`);
+                        return;
+                    }
+
+                    const statusLocation = config.value.lockLocation ? "Sesuai Lokasi" : "Bebas (WFA)";
+                    const newLog = {
+                        nama: currentUser.value.nama,
+                        NK: currentUser.value.NK,
+                        tanggal: dateStr,
+                        jam: timeStr,
+                        tipe: tipe,
+                        status: statusLocation,
+                        jarak: `${Math.round(dist)}m`,
+                        koordinat: `${userCoords.value.lat.toFixed(4)}, ${userCoords.value.lng.toFixed(4)}`,
+                        timestamp: Date.now()
+                    };
+
+                    // Kirim ke Firestore jika aktif, jika tidak simpan lokal
+                    if (connectionStatus.value === 'connected' && db) {
+                        try {
+                            const logsColRef = db.collection(`artifacts/${appId}/public/data/logs`);
+                            await logsColRef.add(newLog);
+                            showToast("success", `Presensi ${tipe} sukses tersinkron ke cloud server pada pukul ${timeStr}!`);
+                        } catch (err) {
+                            console.error("Gagal mengirim log ke cloud:", err);
+                            attendanceLogs.value.unshift(newLog);
+                            showToast("success", `Presensi ${tipe} disimpan lokal.`);
+                        }
+                    } else {
+                        attendanceLogs.value.unshift(newLog);
+                        showToast("success", `Presensi ${tipe} berhasil disimpan secara lokal pada pukul ${timeStr}!`);
+                    }
+                };
+
+                const myAttendanceLogs = computed(() => {
+                    if (!currentUser.value) return [];
+                    return attendanceLogs.value.filter((log) => log.NK === currentUser.value.NK);
+                });
+
+                const handleLogin = () => {
+                    if (isAdminLogin.value) {
+                        if (adminPassword.value === "3214") {
+                            currentUser.value = { nama: "Administrator", NK: "ADMIN", isAdmin: true };
+                            currentView.value = 'admin';
+                            showToast("success", "Login Administrator Berhasil!");
+                            adminPassword.value = '';
+                        } else {
+                            showToast("error", "Password Admin Salah!");
+                        }
+                    } else {
+                        const employee = employees.value.find(
+                            (emp) => emp.NK === loginNK.value && emp.password === loginPassword.value
+                        );
+                        if (employee) {
+                            currentUser.value = { nama: employee.nama, NK: employee.NK, isAdmin: false };
+                            currentView.value = 'dashboard';
+                            showToast("success", `Selamat datang kembali, ${employee.nama}!`);
+                            loginNK.value = '';
+                            loginPassword.value = '';
+                        } else {
+                            showToast("error", "Nomor Karyawan (NK) atau Password Salah!");
+                        }
+                    }
+                };
+
+                const handleLogout = () => {
+                    currentUser.value = null;
+                    currentView.value = 'login';
+                    showToast("info", "Anda telah keluar dari aplikasi.");
+                };
+
+                const handleAdminMaintenanceLogin = () => {
+                    if (adminMaintenancePassword.value === "3214") {
+                        currentUser.value = { nama: "Administrator", NK: "ADMIN", isAdmin: true };
+                        currentView.value = 'admin';
+                        showAdminLoginInMaintenance.value = false;
+                        adminMaintenancePassword.value = '';
+                        showToast("success", "Login Bypass Sukses! Mode maintenance sedang aktif.");
+                    } else {
+                        showToast("error", "Sandi Admin Salah!");
+                    }
+                };
+
+                const triggerAdminBypass = () => {
+                    isAdminLogin.value = true;
+                    currentView.value = 'login';
+                    showToast("info", "Masuk menggunakan gerbang aman Administrator.");
+                };
+
+                // SISTEM RESET PASSWORD MANDIRI DENGAN VERIFIKASI KARAKTER KETAT
+                const handleResetPassword = async () => {
+                    if (!resetNK.value || !resetCharValue.value || !resetNewPassword.value) {
+                        showToast("error", "Harap isi seluruh formulir reset.");
+                        return;
+                    }
+
+                    const empIdx = employees.value.findIndex((emp) => emp.NK === resetNK.value);
+                    if (empIdx === -1) {
+                        showToast("error", "Nomor Karyawan (NK) tidak dikenal.");
+                        return;
+                    }
+
+                    const emp = employees.value[empIdx];
+                    const targetChar = resetMethod.value === 'first' 
+                        ? emp.password.charAt(0) 
+                        : emp.password.charAt(emp.password.length - 1);
+
+                    if (resetCharValue.value === targetChar) {
+                        const updatedEmp = { ...emp, password: resetNewPassword.value };
+                        
+                        if (connectionStatus.value === 'connected' && db) {
+                            try {
+                                const empDocRef = db.doc(`artifacts/${appId}/public/data/employees/${emp.NK}`);
+                                await empDocRef.set(updatedEmp);
+                                showToast("success", "Sandi berhasil disinkronkan ke server cloud! Silakan login.");
+                            } catch (err) {
+                                console.error("Gagal sinkron password baru ke cloud:", err);
+                                employees.value[empIdx].password = resetNewPassword.value;
+                                showToast("success", "Sandi disimpan lokal.");
+                            }
+                        } else {
+                            employees.value[empIdx].password = resetNewPassword.value;
+                            showToast("success", "Sandi berhasil diatur ulang di database lokal!");
+                        }
+
+                        resetModalOpen.value = false;
+                        resetNK.value = '';
+                        resetCharValue.value = '';
+                        resetNewPassword.value = '';
+                    } else {
+                        showToast("error", `Gagal verifikasi! Karakter ${resetMethod.value === 'first' ? 'pertama' : 'terakhir'} tidak cocok.`);
+                    }
+                };
+
+                const saveConfig = async () => {
+                    if (connectionStatus.value === 'connected' && db) {
+                        try {
+                            const configDocRef = db.doc(`artifacts/${appId}/public/data/config/global`);
+                            await configDocRef.set({ ...config.value });
+                        } catch (err) {
+                            console.error("Gagal sinkron config:", err);
+                        }
+                    }
+                };
+
+                const toggleLocationLock = () => {
+                    config.value.lockLocation = !config.value.lockLocation;
+                    saveConfig();
+                    showToast("info", `Wajib Lokasi Kantor: ${config.value.lockLocation ? 'AKTIF' : 'NONAKTIF (BEBAS/WFA)'}`);
+                };
+
+                const toggleMaintenance = () => {
+                    config.value.maintenanceMode = !config.value.maintenanceMode;
+                    saveConfig();
+                    showToast("info", `Mode Maintenance ${config.value.maintenanceMode ? 'AKTIF' : 'NONAKTIF'}`);
+                };
+
+                const toggleWorkDay = (hari) => {
+                    config.value.hariKerja[hari] = !config.value.hariKerja[hari];
+                    saveConfig();
+                };
+
+                // REGISTRASI KARYAWAN BARU
+                const handleRegisterEmployee = async () => {
+                    if (!regNama.value || !regNK.value || !regPassword.value) {
+                        showToast("error", "Harap isi semua kolom pendaftaran.");
+                        return;
+                    }
+
+                    if (employees.value.some((emp) => emp.NK === regNK.value)) {
+                        showToast("error", `Pekerja dengan NK ${regNK.value} sudah ada.`);
+                        return;
+                    }
+
+                    const newEmp = {
+                        nama: regNama.value,
+                        NK: regNK.value,
+                        password: regPassword.value
+                    };
+
+                    if (connectionStatus.value === 'connected' && db) {
+                        try {
+                            const empDocRef = db.doc(`artifacts/${appId}/public/data/employees/${regNK.value}`);
+                            await empDocRef.set(newEmp);
+                            showToast("success", `Sukses mendaftarkan ${regNama.value} di cloud database!`);
+                        } catch (err) {
+                            console.error("Gagal registrasi cloud:", err);
+                            employees.value.push(newEmp);
+                            showToast("success", `Terdaftar lokal.`);
+                        }
+                    } else {
+                        employees.value.push(newEmp);
+                        showToast("success", `Terdaftar lokal.`);
+                    }
+
+                    regNama.value = '';
+                    regNK.value = '';
+                    regPassword.value = '';
+                };
+
+                const confirmDeleteEmployee = (nk) => {
+                    triggerConfirm(
+                        "Hapus Data Pekerja?",
+                        `Apakah Anda yakin ingin menghapus pekerja NK ${nk} dari server?`,
+                        async () => {
+                            if (connectionStatus.value === 'connected' && db) {
+                                try {
+                                    const empDocRef = db.doc(`artifacts/${appId}/public/data/employees/${nk}`);
+                                    await empDocRef.delete();
+                                    showToast("info", "Pekerja berhasil dihapus dari cloud.");
+                                } catch (err) {
+                                    console.error("Gagal menghapus dari cloud:", err);
+                                    employees.value = employees.value.filter((emp) => emp.NK !== nk);
+                                }
+                            } else {
+                                employees.value = employees.value.filter((emp) => emp.NK !== nk);
+                                showToast("info", "Pekerja berhasil dihapus.");
+                            }
+                        }
+                    );
+                };
+
+                // BERSIHKAN SEMUA LOG
+                const confirmClearAllLogs = () => {
+                    triggerConfirm(
+                        "Bersihkan Semua Log?",
+                        "Seluruh data kehadiran karyawan akan dihapus secara permanen dari server. Anda yakin?",
+                        async () => {
+                            if (connectionStatus.value === 'connected' && db) {
+                                try {
+                                    const logsColRef = db.collection(`artifacts/${appId}/public/data/logs`);
+                                    const querySnapshot = await logsColRef.get();
+                                    querySnapshot.forEach(async (docSnap) => {
+                                        await db.doc(`artifacts/${appId}/public/data/logs/${docSnap.id}`).delete();
+                                    });
+                                    showToast("info", "Semua riwayat presensi cloud dibersihkan.");
+                                } catch (err) {
+                                    console.error("Gagal menghapus logs:", err);
+                                    attendanceLogs.value = [];
+                                }
+                            } else {
+                                attendanceLogs.value = [];
+                                showToast("info", "Semua riwayat presensi lokal dibersihkan.");
+                            }
+                        }
+                    );
+                };
+
+                // Audio Radio Synthesizer
+                const initAudioContext = () => {
+                    if (!radio.value.audioCtx) {
+                        radio.value.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    }
+                };
+
+                const playAmbientSound = () => {
+                    if (!radio.value.audioCtx) return;
+                    const ctx = radio.value.audioCtx;
+                    
+                    if (radio.value.activeChannel === 0) {
+                        const scale = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25];
+                        const freq = scale[Math.floor(Math.random() * scale.length)];
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(freq, ctx.currentTime);
+                        
+                        gain.gain.setValueAtTime(0, ctx.currentTime);
+                        gain.gain.linearRampToValueAtTime(0.08, ctx.currentTime + 0.1);
+                        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 3);
+                        
+                        osc.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.start();
+                        osc.stop(ctx.currentTime + 3);
+                    } else if (radio.value.activeChannel === 1) {
+                        const osc = ctx.createOscillator();
+                        const filter = ctx.createBiquadFilter();
+                        const gain = ctx.createGain();
+                        
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(55, ctx.currentTime);
+                        
+                        filter.type = 'lowpass';
+                        filter.frequency.setValueAtTime(120, ctx.currentTime);
+                        
+                        gain.gain.setValueAtTime(0, ctx.currentTime);
+                        gain.gain.linearRampToValueAtTime(0.05, ctx.currentTime + 0.5);
+                        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 2.5);
+                        
+                        osc.connect(filter);
+                        filter.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.start();
+                        osc.stop(ctx.currentTime + 2.5);
+                    } else {
+                        const freqs = [196.00, 220.00, 293.66, 329.63, 440.00];
+                        const freq = freqs[Math.floor(Math.random() * freqs.length)];
+                        
+                        const osc = ctx.createOscillator();
+                        const filter = ctx.createBiquadFilter();
+                        const gain = ctx.createGain();
+                        
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(freq, ctx.currentTime);
+                        
+                        filter.type = 'bandpass';
+                        filter.frequency.setValueAtTime(500, ctx.currentTime);
+                        filter.Q.setValueAtTime(3, ctx.currentTime);
+                        
+                        gain.gain.setValueAtTime(0, ctx.currentTime);
+                        gain.gain.linearRampToValueAtTime(0.06, ctx.currentTime + 0.3);
+                        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 2);
+                        
+                        osc.connect(filter);
+                        filter.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.start();
+                        osc.stop(ctx.currentTime + 2.0);
+                    }
+                };
+
+                const toggleRadio = () => {
+                    if (radio.value.playing) {
+                        clearInterval(radio.value.ambientInterval);
+                        radio.value.playing = false;
+                        showToast("info", "Radio Kerja dihentikan.");
+                    } else {
+                        initAudioContext();
+                        if (radio.value.audioCtx.state === 'suspended') {
+                            radio.value.audioCtx.resume();
+                        }
+                        radio.value.playing = true;
+                        playAmbientSound();
+                        radio.value.ambientInterval = setInterval(() => {
+                            playAmbientSound();
+                        }, 1800);
+                        showToast("success", `Radio Kerja Aktif: Mendengarkan ${radio.value.channels[radio.value.activeChannel].title}`);
+                    }
+                };
+
+                const changeRadioChannel = () => {
+                    if (radio.value.playing) {
+                        clearInterval(radio.value.ambientInterval);
+                        playAmbientSound();
+                        radio.value.ambientInterval = setInterval(() => {
+                            playAmbientSound();
+                        }, 1800);
+                        showToast("info", `Saluran Radio diganti ke: ${radio.value.channels[radio.value.activeChannel].title}`);
+                    }
+                };
+
+                onMounted(() => {
+                    // Mulai sinkronisasi cloud saat startup aplikasi
+                    syncDatabase();
+                });
+
+                return {
+                    connectionStatus,
+                    employees,
+                    attendanceLogs,
+                    config,
+                    currentUser,
+                    currentView,
+                    isAdminLogin,
+                    resetModalOpen,
+                    toasts,
+                    confirmModal,
+                    loginNK,
+                    loginPassword,
+                    adminPassword,
+                    adminTab,
+                    regNama,
+                    regNK,
+                    regPassword,
+                    showAdminLoginInMaintenance,
+                    adminMaintenancePassword,
+                    handleAdminMaintenanceLogin,
+                    resetNK,
+                    resetMethod,
+                    resetCharValue,
+                    resetNewPassword,
+                    userCoords,
+                    useRealGPS,
+                    gpsError,
+                    radio,
+                    openInNewTab,
+                    calculateDistance,
+                    getDistanceString,
+                    isWithinRadius,
+                    getDistancePercentage,
+                    simulateLocation,
+                    getFormattedDate,
+                    showToast,
+                    getActiveDaysString,
+                    handleAttendance,
+                    myAttendanceLogs,
+                    handleLogin,
+                    handleLogout,
+                    triggerAdminBypass,
+                    handleResetPassword,
+                    saveConfig,
+                    toggleLocationLock,
+                    toggleMaintenance,
+                    handleRegisterEmployee,
+                    confirmDeleteEmployee,
+                    toggleWorkDay,
+                    confirmClearAllLogs,
+                    executeConfirm,
+                    toggleRadio,
+                    changeRadioChannel,
+                    getAdminCurrentLocation
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
